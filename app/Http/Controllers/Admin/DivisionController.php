@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Division;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -45,7 +46,7 @@ class DivisionController extends Controller
     /**
      * Menyimpan divisi baru ke database.
      */
-    public function store(Request $request)
+    public function store(Request $request, AuditLogger $auditLogger)
     {
         // Memvalidasi data yang dikirim melalui formulir.
         $validated = $request->validate([
@@ -58,7 +59,8 @@ class DivisionController extends Controller
         ]);
 
         // Menyimpan data divisi baru.
-        Division::create($validated);
+        $division = Division::create($validated);
+        $auditLogger->log($request->user(), 'division.created', "Divisi '{$division->name}' ditambahkan.", $request->ip());
 
         // Kembali ke daftar divisi dengan pesan berhasil.
         return redirect()
@@ -77,7 +79,7 @@ class DivisionController extends Controller
     /**
      * Memperbarui data divisi di database.
      */
-    public function update(Request $request, Division $division)
+    public function update(Request $request, Division $division, AuditLogger $auditLogger)
     {
         // Memvalidasi data dan mengabaikan nama divisi milik data ini.
         $validated = $request->validate([
@@ -96,6 +98,7 @@ class DivisionController extends Controller
 
         // Memperbarui data divisi.
         $division->update($validated);
+        $auditLogger->log($request->user(), 'division.updated', "Divisi '{$division->name}' diperbarui.", $request->ip());
 
         // Kembali ke daftar divisi dengan pesan berhasil.
         return redirect()
@@ -106,7 +109,7 @@ class DivisionController extends Controller
     /**
      * Menghapus data divisi dari database.
      */
-    public function destroy(Division $division)
+    public function destroy(Division $division, Request $request, AuditLogger $auditLogger)
     {
         // Periksa apakah masih ada pengguna yang menggunakan divisi ini.
         if ($division->users()->exists()) {
@@ -116,7 +119,9 @@ class DivisionController extends Controller
         }
 
         // Hapus data divisi jika tidak digunakan.
+        $name = $division->name;
         $division->delete();
+        $auditLogger->log($request->user(), 'division.deleted', "Divisi '{$name}' dihapus.", $request->ip());
 
         // Kembali ke daftar divisi dengan pesan berhasil.
         return redirect()

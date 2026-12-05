@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CashAccount;
 use App\Models\CashReceipt;
 use App\Services\CashTransactionService;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 
 class CashReceiptController extends Controller
@@ -26,7 +27,7 @@ class CashReceiptController extends Controller
     /**
      * Memvalidasi penerimaan kas dan mencatat kredit ledger dalam transaksi.
      */
-    public function store(Request $request, CashTransactionService $transactions)
+    public function store(Request $request, CashTransactionService $transactions, AuditLogger $auditLogger)
     {
         $validated = $request->validate([
             'cash_account_id' => ['required', 'integer', 'exists:cash_accounts,id'],
@@ -38,12 +39,19 @@ class CashReceiptController extends Controller
             'description.required' => 'Keterangan penerimaan wajib diisi.',
         ]);
 
+        $account = CashAccount::findOrFail($validated['cash_account_id']);
         $transactions->recordReceipt(
-            CashAccount::findOrFail($validated['cash_account_id']),
+            $account,
             $request->user(),
             $validated['amount'],
             $validated['description'],
             $validated['reference'] ?? null
+        );
+        $auditLogger->log(
+            $request->user(),
+            'cash_receipt.created',
+            "Kas masuk sebesar Rp {$validated['amount']} ke akun '{$account->name}' dicatat.",
+            $request->ip()
         );
 
         return redirect()

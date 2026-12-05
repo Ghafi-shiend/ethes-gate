@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\Division;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -59,7 +60,7 @@ class UserController extends Controller
     /**
      * Menyimpan pengguna baru.
      */
-    public function store(Request $request)
+    public function store(Request $request, AuditLogger $auditLogger)
     {
         // Memvalidasi data pengguna yang dikirim.
         $validated = $request->validate([
@@ -87,7 +88,7 @@ class UserController extends Controller
         ]);
 
         // Membuat akun pengguna baru.
-        User::create([
+        $user = User::create([
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
@@ -97,6 +98,12 @@ class UserController extends Controller
             // Kolom division lama tidak digunakan lagi.
             'division' => null,
         ]);
+        $auditLogger->log(
+            $request->user(),
+            'user.created',
+            "Pengguna '{$user->name}' dengan peran '{$user->role}' ditambahkan.",
+            $request->ip()
+        );
 
         // Kembali ke daftar pengguna.
         return redirect()
@@ -118,7 +125,7 @@ class UserController extends Controller
     /**
      * Memperbarui data pengguna.
      */
-    public function update(Request $request, User $user)
+    public function update(Request $request, User $user, AuditLogger $auditLogger)
     {
         // Memvalidasi data yang akan diperbarui.
         $validated = $request->validate([
@@ -165,6 +172,12 @@ class UserController extends Controller
 
         // Menyimpan perubahan pengguna.
         $user->update($data);
+        $auditLogger->log(
+            $request->user(),
+            'user.updated',
+            "Data pengguna '{$user->name}' dengan peran '{$user->role}' diperbarui.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.users.index')
@@ -174,7 +187,7 @@ class UserController extends Controller
     /**
      * Menghapus akun pengguna.
      */
-    public function destroy(User $user)
+    public function destroy(User $user, Request $request, AuditLogger $auditLogger)
     {
         // Admin tidak boleh menghapus akun yang sedang digunakan.
         if ($user->id === auth()->id()) {
@@ -194,7 +207,15 @@ class UserController extends Controller
         }
 
         // Menghapus akun pengguna.
+        $name = $user->name;
+        $role = $user->role;
         $user->delete();
+        $auditLogger->log(
+            $request->user(),
+            'user.deleted',
+            "Pengguna '{$name}' dengan peran '{$role}' dihapus.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.users.index')

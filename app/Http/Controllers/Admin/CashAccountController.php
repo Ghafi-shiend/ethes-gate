@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\CashAccount;
 use App\Models\CashLedgerEntry;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -50,13 +51,19 @@ class CashAccountController extends Controller
     /**
      * Memvalidasi dan menyimpan akun kas atau bank.
      */
-    public function store(Request $request)
+    public function store(Request $request, AuditLogger $auditLogger)
     {
         $validated = $this->validatedData($request);
         $validated['is_active'] = (bool) ($validated['is_active'] ?? false);
         $this->clearBankDetailsForCash($validated);
 
-        CashAccount::create($validated);
+        $cashAccount = CashAccount::create($validated);
+        $auditLogger->log(
+            $request->user(),
+            'cash_account.created',
+            "Akun {$cashAccount->account_type} '{$cashAccount->name}' ditambahkan.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.cash-accounts.index')
@@ -74,7 +81,7 @@ class CashAccountController extends Controller
     /**
      * Memvalidasi dan memperbarui akun kas atau bank.
      */
-    public function update(Request $request, CashAccount $cashAccount)
+    public function update(Request $request, CashAccount $cashAccount, AuditLogger $auditLogger)
     {
         $validated = $this->validatedData($request, $cashAccount);
         $validated['is_active'] = (bool) ($validated['is_active'] ?? false);
@@ -106,6 +113,14 @@ class CashAccountController extends Controller
                 ->withInput();
         }
 
+        $cashAccount->refresh();
+        $auditLogger->log(
+            $request->user(),
+            'cash_account.updated',
+            "Akun {$cashAccount->account_type} '{$cashAccount->name}' diperbarui.",
+            $request->ip()
+        );
+
         return redirect()
             ->route('admin.cash-accounts.index')
             ->with('success', 'Akun kas atau bank berhasil diperbarui.');
@@ -114,7 +129,7 @@ class CashAccountController extends Controller
     /**
      * Menghapus akun yang dipilih.
      */
-    public function destroy(CashAccount $cashAccount)
+    public function destroy(CashAccount $cashAccount, Request $request, AuditLogger $auditLogger)
     {
         $deleted = DB::transaction(function () use ($cashAccount) {
             $lockedAccount = CashAccount::query()
@@ -136,6 +151,13 @@ class CashAccountController extends Controller
                 ->route('admin.cash-accounts.index')
                 ->with('error', 'Akun tidak dapat dihapus karena sudah memiliki riwayat transaksi.');
         }
+
+        $auditLogger->log(
+            $request->user(),
+            'cash_account.deleted',
+            "Akun {$cashAccount->account_type} '{$cashAccount->name}' dihapus.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.cash-accounts.index')

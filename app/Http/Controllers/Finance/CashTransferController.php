@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CashAccount;
 use App\Models\CashTransfer;
 use App\Services\CashTransactionService;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 
 class CashTransferController extends Controller
@@ -26,7 +27,7 @@ class CashTransferController extends Controller
     /**
      * Memvalidasi dan memindahkan saldo antar akun secara atomik.
      */
-    public function store(Request $request, CashTransactionService $transactions)
+    public function store(Request $request, CashTransactionService $transactions, AuditLogger $auditLogger)
     {
         $validated = $request->validate([
             'source_account_id' => ['required', 'integer', 'exists:cash_accounts,id'],
@@ -44,13 +45,21 @@ class CashTransferController extends Controller
             'amount.min' => 'Jumlah transfer harus lebih besar dari nol.',
         ]);
 
+        $source = CashAccount::findOrFail($validated['source_account_id']);
+        $destination = CashAccount::findOrFail($validated['destination_account_id']);
         $transactions->transfer(
-            CashAccount::findOrFail($validated['source_account_id']),
-            CashAccount::findOrFail($validated['destination_account_id']),
+            $source,
+            $destination,
             $request->user(),
             $validated['amount'],
             $validated['reference'] ?? null,
             $validated['description'] ?? null
+        );
+        $auditLogger->log(
+            $request->user(),
+            'cash_transfer.created',
+            "Transfer sebesar Rp {$validated['amount']} dari akun '{$source->name}' ke akun '{$destination->name}' dicatat.",
+            $request->ip()
         );
 
         return redirect()

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ExpenseCategory;
 use App\Models\ExpenseRequest;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -45,7 +46,7 @@ class ExpenseCategoryController extends Controller
     /**
      * Memvalidasi dan menyimpan kategori baru.
      */
-    public function store(Request $request)
+    public function store(Request $request, AuditLogger $auditLogger)
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100', 'unique:expense_categories,name'],
@@ -55,7 +56,13 @@ class ExpenseCategoryController extends Controller
             'name.unique' => 'Nama kategori sudah digunakan.',
         ]);
 
-        ExpenseCategory::create($validated);
+        $expenseCategory = ExpenseCategory::create($validated);
+        $auditLogger->log(
+            $request->user(),
+            'expense_category.created',
+            "Kategori pengeluaran '{$expenseCategory->name}' ditambahkan.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.expense-categories.index')
@@ -73,7 +80,7 @@ class ExpenseCategoryController extends Controller
     /**
      * Memvalidasi dan memperbarui kategori.
      */
-    public function update(Request $request, ExpenseCategory $expenseCategory)
+    public function update(Request $request, ExpenseCategory $expenseCategory, AuditLogger $auditLogger)
     {
         $validated = $request->validate([
             'name' => [
@@ -89,6 +96,12 @@ class ExpenseCategoryController extends Controller
         ]);
 
         $expenseCategory->update($validated);
+        $auditLogger->log(
+            $request->user(),
+            'expense_category.updated',
+            "Kategori pengeluaran '{$expenseCategory->name}' diperbarui.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.expense-categories.index')
@@ -98,7 +111,7 @@ class ExpenseCategoryController extends Controller
     /**
      * Menghapus kategori yang dipilih.
      */
-    public function destroy(ExpenseCategory $expenseCategory)
+    public function destroy(ExpenseCategory $expenseCategory, Request $request, AuditLogger $auditLogger)
     {
         $deleted = DB::transaction(function () use ($expenseCategory) {
             $lockedCategory = ExpenseCategory::query()
@@ -120,6 +133,13 @@ class ExpenseCategoryController extends Controller
                 ->route('admin.expense-categories.index')
                 ->with('error', 'Kategori tidak dapat dihapus karena sudah digunakan oleh pengajuan.');
         }
+
+        $auditLogger->log(
+            $request->user(),
+            'expense_category.deleted',
+            "Kategori pengeluaran '{$expenseCategory->name}' dihapus.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('admin.expense-categories.index')

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ExpenseCategory;
 use App\Models\ExpenseRequest;
 use App\Models\ExpenseRequestHistory;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -37,11 +38,11 @@ class ExpenseRequestController extends Controller
     /**
      * Memvalidasi dan menyimpan pengajuan beserta riwayat awal.
      */
-    public function store(Request $request)
+    public function store(Request $request, AuditLogger $auditLogger)
     {
         $validated = $this->validatedData($request);
 
-        DB::transaction(function () use ($validated) {
+        $expenseRequest = DB::transaction(function () use ($validated) {
             // Mengunci kategori agar tidak dihapus saat pengajuan sedang dibuat.
             ExpenseCategory::query()
                 ->lockForUpdate()
@@ -64,7 +65,15 @@ class ExpenseRequestController extends Controller
                 'action' => 'submitted',
                 'notes' => 'Pengajuan dibuat.',
             ]);
+
+            return $expenseRequest;
         });
+        $auditLogger->log(
+            $request->user(),
+            'expense_request.submitted',
+            "Pengajuan pengeluaran #{$expenseRequest->id} senilai Rp {$expenseRequest->amount} dikirim.",
+            $request->ip()
+        );
 
         return redirect()
             ->route('pemohon.requests.index')
